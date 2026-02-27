@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "figma": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["tsx", "/Users/jonathanbrink/Documents/Figma Plugin/mcp-server/src/index.ts"],
+      "cwd": "/Users/jonathanbrink/Documents/Figma Plugin/mcp-server"
+    }
+  }
+}

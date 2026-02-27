@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 12px;
+      color: #333;
+      padding: 16px;
+      background: #fff;
+    }
+    .header {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: #f5f5f5;
+      margin-bottom: 12px;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .status-dot.connected { background: #22c55e; }
+    .status-dot.disconnected { background: #ef4444; }
+    .status-dot.reconnecting { background: #f59e0b; animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .status-text { flex: 1; }
+    .file-info {
+      font-size: 11px;
+      color: #888;
+    }
+    .log {
+      font-size: 11px;
+      color: #666;
+      max-height: 50px;
+      overflow-y: auto;
+      margin-top: 8px;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">Claude MCP Bridge</div>
+  <div class="status">
+    <div id="statusDot" class="status-dot disconnected"></div>
+    <span id="statusText" class="status-text">Disconnected</span>
+  </div>
+  <div id="fileInfo" class="file-info"></div>
+  <div id="log" class="log"></div>
+
+  <script>
+    const WS_URL = "ws://localhost:3055";
+    const RECONNECT_BASE_MS = 1000;
+    const RECONNECT_MAX_MS = 10000;
+
+    let ws = null;
+    let reconnectDelay = RECONNECT_BASE_MS;
+    let reconnectTimer = null;
+    let commandCount = 0;
+
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const fileInfo = document.getElementById("fileInfo");
+    const logEl = document.getElementById("log");
+
+    function log(msg) {
+      const line = document.createElement("div");
+      line.textContent = `${new Date().toLocaleTimeString()} ${msg}`;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+      // Keep only last 20 lines
+      while (logEl.children.length > 20) {
+        logEl.removeChild(logEl.firstChild);
+      }
+    }
+
+    function setStatus(state, text) {
+      statusDot.className = "status-dot " + state;
+      statusText.textContent = text;
+    }
+
+    function connect() {
+      if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
+        return;
+      }
+
+      setStatus("reconnecting", "Connecting...");
+
+      try {
+        ws = new WebSocket(WS_URL);
+      } catch (err) {
+        log("Failed to create WebSocket: " + err.message);
+        scheduleReconnect();
+        return;
+      }
+
+      ws.onopen = () => {
+        setStatus("connected", "Connected");
+        reconnectDelay = RECONNECT_BASE_MS;
+        commandCount = 0;
+        log("Connected to MCP bridge");
+
+        // Send handshake — request file name from plugin code
+        parent.postMessage({ pluginMessage: { type: "GET_FILE_NAME" } }, "*");
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          // Forward command from bridge to plugin code
+          parent.postMessage({ pluginMessage: msg }, "*");
+        } catch (err) {
+          log("Bad message from bridge: " + err.message);
+        }
+      };
+
+      ws.onclose = () => {
+        setStatus("disconnected", "Disconnected");
+        ws = null;
+        log("Disconnected from MCP bridge");
+        scheduleReconnect();
+      };
+
+      ws.onerror = (err) => {
+        log("WebSocket error");
+        // onclose will fire after this
+      };
+    }
+
+    function scheduleReconnect() {
+      if (reconnectTimer) return;
+      setStatus("reconnecting", `Reconnecting in ${reconnectDelay / 1000}s...`);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        reconnectDelay = Math.min(reconnectDelay * 2, RECONNECT_MAX_MS);
+        connect();
+      }, reconnectDelay);
+    }
+
+    // Receive messages from plugin code → forward to bridge
+    onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+
+      // Handle file name response for handshake
+      if (msg.type === "FILE_NAME_RESPONSE") {
+        const hello = JSON.stringify({
+          type: "HELLO",
+          fileName: msg.fileName,
+          pluginVersion: "1.0.0",
+        });
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(hello);
+          fileInfo.textContent = "File: " + msg.fileName;
+        }
+        return;
+      }
+
+      // Forward command responses back to bridge
+      if (msg.id) {
+        commandCount++;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(msg));
+          fileInfo.textContent = `Commands processed: ${commandCount}`;
+        } else {
+          log("Cannot send response — not connected");
+        }
+        return;
+      }
+    };
+
+    // Start connection
+    connect();
+  </script>
+</body>
+</html>

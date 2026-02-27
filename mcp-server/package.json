@@ -1,0 +1,22 @@
+{
+  "name": "figma-mcp-bridge",
+  "version": "1.0.0",
+  "description": "MCP bridge server that connects Claude Code to Figma via WebSocket",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "build": "tsc",
+    "dev": "tsx watch src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.0",
+    "ws": "^8.16.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.10",
+    "typescript": "^5.4.0",
+    "tsx": "^4.7.0"
+  }
+}
